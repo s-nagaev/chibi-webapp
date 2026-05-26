@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Select LLM Model</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            min-height: 100vh;
+            padding: 16px;
+        }
+
+        .container {
+            max-width: 100%;
+        }
+
+        h1 {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .subtitle {
+            font-size: 14px;
+            color: var(--tg-theme-subtitle-color, #707579);
+            margin-bottom: 24px;
+        }
+
+        .provider-group {
+            margin-bottom: 24px;
+        }
+
+        .provider-name {
+            font-size: 13px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--tg-theme-subtitle-color, #707579);
+            margin-bottom: 8px;
+            padding-left: 4px;
+        }
+
+        .models-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .model-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 16px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: transform 0.15s ease, opacity 0.15s ease;
+            border: 2px solid transparent;
+        }
+
+        .model-card:hover {
+            transform: scale(1.02);
+        }
+
+        .model-card:active {
+            transform: scale(0.98);
+        }
+
+        .model-card.selected {
+            border-color: var(--tg-theme-button-color, #3390ec);
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+        }
+
+        .model-info {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .model-name {
+            font-size: 15px;
+            font-weight: 500;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .model-description {
+            font-size: 12px;
+            color: var(--tg-theme-subtitle-color, #707579);
+        }
+
+        .check-icon {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--tg-theme-button-color, #3390ec);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+
+        .model-card.selected .check-icon {
+            opacity: 1;
+        }
+
+        .check-icon svg {
+            width: 14px;
+            height: 14px;
+            fill: var(--tg-theme-button-text-color, #ffffff);
+        }
+
+        .loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+            color: var(--tg-theme-subtitle-color, #707579);
+        }
+
+        .error-message {
+            padding: 16px;
+            background: var(--tg-theme-destructive-bg-color, #fde8e8);
+            color: var(--tg-theme-destructive-text-color, #e53935);
+            border-radius: 12px;
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            .model-card.selected {
+                background: var(--tg-theme-secondary-bg-color, #2c2c2c);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Select Model</h1>
+        <p class="subtitle">Choose a model for your assistant</p>
+
+        <div id="error-message" class="error-message"></div>
+        <div id="content">
+            <div id="loading" class="loading">Loading models...</div>
+        </div>
+    </div>
+
+    <script>
+        function getUrlParams() {
+            const params = new URLSearchParams(window.location.search);
+            const activeModelId = params.get('active');
+            let models = [];
+            
+            try {
+                // We expect ?data=base64_encoded_json
+                const dataParam = params.get('data');
+                if (dataParam) {
+                    models = JSON.parse(atob(dataParam));
+                }
+            } catch (e) {
+                console.error("Failed to parse models from URL", e);
+                showError("Invalid data passed to WebApp");
+            }
+            
+            return { models, activeModelId };
+        }
+
+        function groupByProvider(models) {
+            return models.reduce((groups, model) => {
+                const provider = model.provider || 'Unknown';
+                if (!groups[provider]) {
+                    groups[provider] = [];
+                }
+                groups[provider].push(model);
+                return groups;
+            }, {});
+        }
+
+        function createCheckIcon() {
+            return `<div class="check-icon">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                </svg>
+            </div>`;
+        }
+
+        function renderModels(models, activeModelId) {
+            const content = document.getElementById('content');
+            
+            if (!models || models.length === 0) {
+                content.innerHTML = '<div class="loading">No models available</div>';
+                return;
+            }
+
+            const groups = groupByProvider(models);
+            let html = '';
+
+            Object.keys(groups).sort().forEach(provider => {
+                html += `<div class="provider-group">
+                    <div class="provider-name">${provider}</div>
+                    <div class="models-list">`;
+
+                groups[provider].forEach(model => {
+                    const isSelected = model.id === activeModelId;
+                    html += `<div class="model-card${isSelected ? ' selected' : ''}" data-model-id="${model.id}" data-provider="${provider}">
+                        <div class="model-info">
+                            <span class="model-name">${model.name}</span>
+                        </div>
+                        ${createCheckIcon()}
+                    </div>`;
+                });
+
+                html += `</div></div>`;
+            });
+
+            content.innerHTML = html;
+
+            document.querySelectorAll('.model-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    selectModel(card.dataset.modelId, card.dataset.provider);
+                });
+            });
+        }
+
+        function selectModel(modelId, provider) {
+            try {
+                // The handler in python expects this exact structure
+                const payload = { 
+                    model: modelId,
+                    provider: provider
+                };
+                Telegram.WebApp.sendData(JSON.stringify(payload));
+                Telegram.WebApp.close();
+            } catch (error) {
+                console.error('Error sending data:', error);
+                showError('Failed to communicate with Telegram');
+            }
+        }
+
+        function showError(message) {
+            const errorEl = document.getElementById('error-message');
+            errorEl.textContent = message;
+            errorEl.style.display = 'block';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            Telegram.WebApp.ready();
+            Telegram.WebApp.expand();
+
+            const { models, activeModelId } = getUrlParams();
+            renderModels(models, activeModelId);
+        });
+    </script>
+</body>
+</html>
+
